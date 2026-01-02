@@ -2,9 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { assets } from '../../assets/assets'
 import Title from '../../components/Title'
 import { useAppContext } from '../../conext/AppContext'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
-import BookingStats from './BookingStats'
 
 const Dashboard = () => {
   const { user, getToken, toast, axios } = useAppContext()
@@ -16,11 +15,11 @@ const Dashboard = () => {
     totalRevenue: 0,
   })
   const [loading, setLoading] = useState(true)
-  const [showBookingStats, setShowBookingStats] = useState(false)
+  const [selectedPeriod, setSelectedPeriod] = useState('all')
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (period = 'all') => {
     try {
-      const { data } = await axios.get('/api/bookings/hotel', {
+      const { data } = await axios.get(`/api/bookings/hotel?period=${period}`, {
         headers: { Authorization: `Bearer ${await getToken()}` },
       })
       if (data.success) {
@@ -57,6 +56,17 @@ const Dashboard = () => {
     if (user) fetchDashboardData()
   }, [user])
 
+  const handleRefresh = () => {
+    setLoading(true)
+    fetchDashboardData(selectedPeriod)
+  }
+
+  const handlePeriodChange = (period) => {
+    setSelectedPeriod(period)
+    setLoading(true)
+    fetchDashboardData(period)
+  }
+
   //  SỬA STATS VỚI SAFE NAVIGATION
   const stats = [
     {
@@ -83,12 +93,34 @@ const Dashboard = () => {
       transition={{ duration: 0.4 }}
       className="pt-12 px-6 md:px-14 bg-gradient-to-b from-blue-50 to-white min-h-screen pb-32"
     >
-      <Title
-        align="left"
-        font="outfit"
-        title="📊 Dashboard Quản Lý"
-        subTitle="Tổng quan hoạt động khách sạn và thống kê chi tiết"
-      />
+      <div className="flex justify-between items-start mb-8">
+        <Title
+          align="left"
+          font="outfit"
+          title="📊 Dashboard Quản Lý"
+          subTitle="Tổng quan hoạt động khách sạn và thống kê chi tiết"
+        />
+        <div className="flex gap-4 items-center">
+          <button
+            onClick={handleRefresh}
+            className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg font-medium transition-colors"
+            disabled={loading}
+          >
+            {loading ? 'Đang tải...' : 'Làm mới'}
+          </button>
+          <select
+            value={selectedPeriod}
+            onChange={(e) => handlePeriodChange(e.target.value)}
+            className="bg-white border border-gray-300 rounded-lg px-4 py-2 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="all">Tất cả</option>
+            <option value="today">Hôm nay</option>
+            <option value="week">Tuần Này</option>
+            <option value="month">Tháng Này</option>
+            <option value="year">Năm này</option>
+          </select>
+        </div>
+      </div>
 
       {/* Stats cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 my-12">
@@ -123,8 +155,7 @@ const Dashboard = () => {
         </motion.div>
       </div>
 
-      {/* Booking Stats */}
-      {showBookingStats && <BookingStats />}
+
 
     </motion.div>
   )

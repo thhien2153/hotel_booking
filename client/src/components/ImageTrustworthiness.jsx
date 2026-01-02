@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAppContext } from '../conext/AppContext';
 import { FaCheckCircle, FaExclamationTriangle, FaTimesCircle, FaRobot, FaLock } from 'react-icons/fa';
 
-const RoomImageTrustworthiness = ({ roomId }) => {
+const RoomImageTrustworthiness = ({ roomId, refreshKey }) => {
     const { axios } = useAppContext();
     const [loading, setLoading] = useState(true);
     const [overview, setOverview] = useState(null);
@@ -12,7 +12,7 @@ const RoomImageTrustworthiness = ({ roomId }) => {
         if (roomId) {
             fetchImageStatus();
         }
-    }, [roomId]);
+    }, [roomId, refreshKey]);
 
     const fetchImageStatus = async () => {
         try {

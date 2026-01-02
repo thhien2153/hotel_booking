@@ -192,27 +192,35 @@ const BookingPage = () => {
     const [applyingPromo, setApplyingPromo] = useState(false)
     const [appliedPromo, setAppliedPromo] = useState(null) // { code, type, value }
 
-    const promoCatalog = {
-        HOME10: { type: 'percent', value: 10 },
-        VIP20: { type: 'percent', value: 20 },
-        SAVE50: { type: 'amount', value: 50000 },
-    }
-
     const applyPromoCode = async (code) => {
         if (!code || typeof code !== 'string') return Swal.fire({ icon: 'warning', title: 'Nhập mã khuyến mại' })
         const key = code.trim().toUpperCase()
+        if (!checkInDate || !checkOutDate) return Swal.fire({ icon: 'warning', title: 'Vui lòng chọn ngày bắt đầu và kết thúc để kiểm tra mã' })
         setApplyingPromo(true)
-        // simulate validate call
-        await new Promise(r => setTimeout(r, 500))
-        const info = promoCatalog[key]
-        setApplyingPromo(false)
-        if (!info) {
-            setAppliedPromo(null)
-            return Swal.fire({ icon: 'error', title: 'Mã không hợp lệ', text: 'Vui lòng kiểm tra lại mã khuyến mại.' })
+        try {
+            const token = await getToken()
+            const payload = {
+                code: key,
+                totalAmount: originalTotalPrice,
+                checkInDate: checkInDate.toISOString(),
+                checkOutDate: checkOutDate.toISOString(),
+                roomId: room._id
+            }
+            const { data } = await axios.post('/api/discounts/validate', payload, { headers: { Authorization: `Bearer ${token}` } })
+            setApplyingPromo(false)
+            if (!data.success) {
+                setAppliedPromo(null)
+                return Swal.fire({ icon: 'error', title: 'Mã không hợp lệ', text: data.message || 'Vui lòng kiểm tra lại mã khuyến mại.' })
+            }
+            const disc = data.discount
+            setAppliedPromo({ code: disc.code, type: 'percent', value: disc.percentage })
+            setPromoCode(disc.code)
+            Swal.fire({ icon: 'success', title: 'Áp dụng thành công', text: `Đã áp dụng mã ${disc.code}` })
+        } catch (err) {
+            setApplyingPromo(false)
+            console.error('Error validating promo:', err)
+            Swal.fire({ icon: 'error', title: 'Lỗi khi kiểm tra mã', text: err.message || 'Vui lòng thử lại.' })
         }
-        setAppliedPromo({ code: key, ...info })
-        setPromoCode(key)
-        Swal.fire({ icon: 'success', title: 'Áp dụng thành công', text: `Đã áp dụng mã ${key}` })
     }
 
     const removePromo = () => {

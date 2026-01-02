@@ -35,6 +35,7 @@ hotelRouter.get("/search", async (req, res) => {
         // nếu không có ngày thì fallback trả danh sách hotels (như hiện tại)
         if (!checkIn || !checkOut) {
             const hotels = await Hotel.find({
+                isActive: true,
                 $or: [
                     { name: { $regex: keyword, $options: "i" } },
                     { city: { $regex: keyword, $options: "i" } },
@@ -51,9 +52,10 @@ hotelRouter.get("/search", async (req, res) => {
 
         // Aggregation pipeline:
         const pipeline = [
-            // 1) match hotels by name or city
+            // 1) match hotels by name or city and active status
             {
                 $match: {
+                    isActive: true,
                     $or: [
                         { name: { $regex: keyword, $options: "i" } },
                         { city: { $regex: keyword, $options: "i" } },

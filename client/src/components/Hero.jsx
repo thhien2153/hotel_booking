@@ -228,6 +228,7 @@ const Hero = () => {
 
           <button
             type="submit"
+            onClick={onSearch}
             className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-black to-zinc-800 text-white font-semibold rounded-lg hover:from-zinc-900 hover:to-black transition-all duration-300 shadow-lg"
           >
             <img src={assets.searchIcon} alt="search" className="w-5 h-5" />

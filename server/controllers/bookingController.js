@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Booking from "../models/Booking.js";
+import Discount from "../models/Discount.js";
 import User from "../models/User.js";
 import Room from "../models/Room.js";
 import Hotel from "../models/Hotel.js";
@@ -117,10 +118,80 @@ export const createBooking = async (req, res) => {
             });
         }
 
+
         //  Tính tổng tiền
         const totalPrice = roomExists.pricePerNight * nights;
 
-        //  Tạo booking mới
+        // If promo provided, validate and consume it here (server-side)
+        let appliedDiscount = null;
+        try {
+            const promo = req.body.promo;
+            if (promo && promo.code) {
+                const code = String(promo.code).toUpperCase();
+                const discount = await Discount.findOne({ code: code, isActive: true });
+                if (!discount) {
+                    return res.status(400).json({ success: false, message: 'Invalid discount code' });
+                }
+
+                // ensure discount belongs to this hotel's owner
+                // roomExists was loaded earlier and contains `hotel`
+                try {
+                    const Hotel = (await import('../models/Hotel.js')).default;
+                    const hotel = await Hotel.findById(roomExists.hotel).select('owner');
+                    if (!hotel) return res.status(400).json({ success: false, message: 'Hotel not found for room' });
+                    if (String(discount.hotelOwner) !== String(hotel.owner)) {
+                        return res.status(400).json({ success: false, message: 'Discount not valid for this hotel' });
+                    }
+                } catch (err) {
+                    console.warn('Unable to validate discount hotel owner:', err);
+                }
+
+                // allow discount when booking dates overlap discount period
+                if (discount.startDate && discount.endDate) {
+                    const dStart = new Date(discount.startDate).setHours(0, 0, 0, 0);
+                    const dEnd = new Date(discount.endDate).setHours(0, 0, 0, 0);
+                    const bStart = new Date(checkInDate).setHours(0, 0, 0, 0);
+                    const bEnd = new Date(checkOutDate).setHours(0, 0, 0, 0);
+                    const overlap = (bStart <= dEnd) && (bEnd >= dStart);
+                    if (!overlap) {
+                        return res.status(400).json({ success: false, message: 'Booking dates do not overlap discount valid dates' });
+                    }
+                }
+
+                if (discount.minOrder && totalPrice < discount.minOrder) {
+                    return res.status(400).json({ success: false, message: 'Minimum order not met for this discount' });
+                }
+
+                if (discount.quantity && discount.quantity <= 0) {
+                    return res.status(400).json({ success: false, message: 'Discount limit reached' });
+                }
+
+                // consume one unit atomically when quantity is set to avoid race conditions
+                if (discount.quantity) {
+                    const updated = await Discount.findOneAndUpdate(
+                        { _id: discount._id, quantity: { $gt: 0 } },
+                        { $inc: { quantity: -1 } },
+                        { new: true }
+                    );
+                    if (!updated) {
+                        return res.status(400).json({ success: false, message: 'Discount limit reached' });
+                    }
+                    appliedDiscount = updated;
+                } else {
+                    // unlimited quantity: no change needed
+                    appliedDiscount = discount;
+                }
+                console.log('Promo applied during booking:', { code: discount.code, percentage: discount.percentage, usedCount: appliedDiscount.usedCount, quantity: discount.quantity });
+            }
+        } catch (err) {
+            console.error('Error validating/consuming discount:', err);
+            return res.status(500).json({ success: false, message: 'Error validating discount' });
+        }
+
+        // Apply discount to price if present
+        const finalTotalPrice = appliedDiscount ? Math.round(totalPrice * (1 - (Number(appliedDiscount.percentage) || 0) / 100)) : totalPrice;
+
+        //  Tạo booking mới (lưu cả originalPrice và totalPrice = final)
         const newBooking = new Booking({
             user: userId,
             room: roomExists._id,
@@ -132,13 +203,16 @@ export const createBooking = async (req, res) => {
             customerPhone,
             customerEmail,
             note,
-            totalPrice,
+            originalPrice: totalPrice,
+            totalPrice: finalTotalPrice,
+            promo: appliedDiscount ? { code: appliedDiscount.code, percentage: appliedDiscount.percentage } : undefined,
             status: 'pending',
             isPaid: false,
             paymentMethod: paymentMethod || 'Pay At Hotel'
         });
 
         await newBooking.save();
+        console.log('Booking saved:', { bookingId: newBooking._id, originalPrice: newBooking.originalPrice, totalPrice: newBooking.totalPrice, promo: newBooking.promo });
 
         return res.status(201).json({
             success: true,
@@ -159,11 +233,12 @@ export const createBooking = async (req, res) => {
 export const getHotelBookings = async (req, res) => {
     try {
         const ownerId = req.user._id;
+        const { period = 'all' } = req.query; // 'all', 'today', 'week', 'month', 'year'
 
-        // 1. Tìm hotel của owner này
-        const hotel = await Hotel.findOne({ owner: ownerId });
+        // 1. Tìm tất cả hotels của owner này
+        const hotels = await Hotel.find({ owner: ownerId });
 
-        if (!hotel) {
+        if (!hotels || hotels.length === 0) {
             return res.json({
                 success: true,
                 dashboardData: {
@@ -174,8 +249,8 @@ export const getHotelBookings = async (req, res) => {
             });
         }
 
-        // 2. Tìm tất cả rooms thuộc khách sạn của owner này
-        const hotelIds = [hotel._id];
+        // 2. Tìm tất cả rooms thuộc tất cả khách sạn của owner này
+        const hotelIds = hotels.map(h => h._id);
         const rooms = await Room.find({ hotel: { $in: hotelIds } });
         const roomIds = rooms.map(room => room._id);
 
@@ -190,10 +265,36 @@ export const getHotelBookings = async (req, res) => {
             });
         }
 
-        // 3. Tìm tất cả bookings có room thuộc hotel của owner
-        const bookings = await Booking.find({
-            room: { $in: roomIds }
-        })
+        // 3. Tạo query cho bookings với filter period
+        let bookingQuery = { room: { $in: roomIds } };
+
+        if (period !== 'all') {
+            const now = new Date();
+            let startDate;
+
+            switch (period) {
+                case 'today':
+                    startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                    break;
+                case 'week':
+                    startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+                    break;
+                case 'month':
+                    startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+                    break;
+                case 'year':
+                    startDate = new Date(now.getFullYear(), 0, 1);
+                    break;
+                default:
+                    startDate = null;
+            }
+
+            if (startDate) {
+                bookingQuery.createdAt = { $gte: startDate };
+            }
+        }
+
+        const bookings = await Booking.find(bookingQuery)
             .populate('user', 'username phone email')
             .populate('room', 'roomType images')
             .populate('hotel', 'name address')

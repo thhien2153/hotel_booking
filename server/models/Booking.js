@@ -7,6 +7,11 @@ const bookingSchema = new mongoose.Schema({
     checkInDate: { type: Date, required: true },
     checkOutDate: { type: Date, required: true },
     totalPrice: { type: Number, required: true },
+    originalPrice: { type: Number },
+    promo: {
+        code: { type: String },
+        percentage: { type: Number }
+    },
     guests: { type: Number, required: true },
     customerName: { type: String, required: true },
     customerPhone: { type: String, required: true },

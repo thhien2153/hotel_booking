@@ -9,7 +9,8 @@ import StarRating from "../components/StarRating";
 
 const RoomDetail = () => {
   const { id } = useParams();
-  const { axios } = useAppContext();
+  const { axios, user } = useAppContext();
+  const [trustRefresh, setTrustRefresh] = useState(0);
 
   const [room, setRoom] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -204,7 +205,33 @@ const RoomDetail = () => {
       {/* 🛡️ IMAGE TRUSTWORTHINESS - MỨC ĐỘ TIN TƯỞNG ẢNH (collapsible) */}
       <div className="mb-8 border-2 border-blue-200 rounded-lg bg-blue-50">
         <button
-          onClick={() => setTrustOpen((s) => !s)}
+          onClick={async () => {
+            // Nếu đang đóng => kiểm tra quyền rồi kích hoạt phân tích trên server
+            if (!trustOpen) {
+              // Nếu chưa đăng nhập
+              if (!user) {
+                toast.error('Vui lòng đăng nhập để kiểm tra ảnh (chủ phòng hoặc admin).');
+                setTrustOpen(true);
+                return;
+              }
+
+              // Cho phép bất kỳ người dùng đã đăng nhập nào kích hoạt phân tích
+              // Nếu bạn muốn cho cả khách chưa đăng nhập thì cần xóa `protect` ở route
+              try {
+                // gọi API phân tích tất cả ảnh của phòng
+                toast.loading('Đang kích hoạt phân tích ảnh...', { id: 'img-check' });
+                await axios.post(`/api/image/check-room-images/${id}`);
+                toast.success('Đã gửi yêu cầu phân tích. Cập nhật kết quả.', { id: 'img-check' });
+                // Tăng refresh key để component con lấy lại dữ liệu mới
+                setTrustRefresh(t => t + 1);
+              } catch (err) {
+                console.error('Kích hoạt phân tích ảnh lỗi:', err);
+                toast.error('Kích hoạt phân tích thất bại', { id: 'img-check' });
+                // vẫn mở panel để hiển thị kết quả có sẵn
+              }
+            }
+            setTrustOpen((s) => !s);
+          }}
           aria-expanded={trustOpen}
           className="w-full p-4 md:p-6 flex items-center justify-between text-left hover:bg-blue-100 transition-colors rounded-lg"
         >
